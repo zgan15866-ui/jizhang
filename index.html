@@ -172,6 +172,10 @@
       <div class="m">本月已花 <b id="heroOut"></b></div>
       <div class="bud" id="heroBud" hidden></div>
     </div>
+    <div class="card bk" id="updCard" hidden>
+      <div id="updText">✨ 发现新版本，点下面更新（已记的账不会丢）。</div>
+      <div class="row" style="margin:10px 0 0"><button class="primary" id="updGo" style="flex:1;padding:10px 14px;font-size:15px">立即更新</button><button class="ghost" id="updLater" style="flex:1">稍后再说</button></div>
+    </div>
     <div class="card bk" id="bkCard" hidden>
       <div id="bkText"></div>
       <div class="row" style="margin:10px 0 0"><button class="ghost" id="bkGo" style="flex:1">去备份</button><button class="ghost" id="bkLater" style="flex:1">过几天再说</button></div>
@@ -302,6 +306,7 @@
     </div>
     <div class="card">
       <p class="sub" id="countInfo"></p>
+      <p class="sub" id="verInfo">当前版本：jizhang-v5</p>
       <p class="sub">请从桌面图标打开使用。如果只在 Safari 里打开、又很久不用，iOS 可能会清掉数据。</p>
     </div>
   </section>
@@ -1141,8 +1146,33 @@
     $("pCam").disabled=true; $("pLib").disabled=true;
   });
 
+  var APPV="jizhang-v5", updWaiting=null, updClicked=false, updReloading=false, updSnooze=false;
+  function updPaint(){ $("updCard").hidden = updSnooze || !updWaiting; }
+  function updShow(sw){ if(!sw || !navigator.serviceWorker.controller) return; updWaiting=sw; updPaint(); }
+  function updReload(){ if(updReloading) return; updReloading=true; location.reload(); }
+  function updActivate(){ updClicked=true; if(updWaiting){ try{ updWaiting.postMessage("SKIP_WAITING"); }catch(e){} } setTimeout(updReload, 500); }
+  $("updGo").onclick=updActivate;
+  $("updLater").onclick=function(){ updSnooze=true; updPaint(); };
+  if($("verInfo")) $("verInfo").textContent="当前版本："+APPV;
+
   if("serviceWorker" in navigator && location.protocol==="https:"){
-    navigator.serviceWorker.register("sw.js").catch(function(){});
+    navigator.serviceWorker.register("sw.js").then(function(reg){
+      function watch(sw){
+        if(!sw) return;
+        if(sw.state==="installed") updShow(sw);
+        sw.addEventListener("statechange", function(){ if(sw.state==="installed") updShow(sw); });
+      }
+      if(reg.waiting) updShow(reg.waiting);
+      if(reg.installing) watch(reg.installing);
+      reg.addEventListener("updatefound", function(){ watch(reg.installing); });
+      try{ reg.update(); }catch(e){}
+      document.addEventListener("visibilitychange", function(){
+        if(document.visibilityState==="visible"){ try{ reg.update(); }catch(e){} }
+      });
+    }).catch(function(){});
+    navigator.serviceWorker.addEventListener("controllerchange", function(){
+      if(updClicked) updReload();
+    });
   }
 })();
 </script>
