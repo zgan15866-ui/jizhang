@@ -101,8 +101,8 @@
     margin:-26px 14px 10px;
     background:var(--card);
     border-radius:14px;
-    padding:12px 6px;
-    display:grid;grid-template-columns:repeat(4,1fr);
+    padding:12px 4px;
+    display:grid;grid-template-columns:repeat(5,1fr);
     box-shadow:0 4px 14px rgba(0,0,0,.06);
     position:relative;z-index:2;
   }
@@ -558,6 +558,11 @@
         <span class="q-ic"><svg class="ic-svg" viewBox="0 0 24 24"><rect x="3" y="6" width="18" height="13" rx="2"/><path d="M16 12.5h5"/><circle cx="16.5" cy="12.5" r="1"/></svg></span>
         <span>预算</span>
       </button>
+      <label class="quick-btn" for="fQuickCam">
+        <span class="q-ic"><svg class="ic-svg" viewBox="0 0 24 24"><path d="M4 8h3l2-2h6l2 2h3v11H4z"/><circle cx="12" cy="13.5" r="3.2"/></svg></span>
+        <span>速拍</span>
+      </label>
+      <input type="file" id="fQuickCam" accept="image/*" capture="environment" hidden>
       <button class="quick-btn" data-q="cats">
         <span class="q-ic"><svg class="ic-svg" viewBox="0 0 24 24"><rect x="4" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5"/><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5"/><circle cx="16.75" cy="16.75" r="3.25"/></svg></span>
         <span>分类</span>
@@ -746,7 +751,7 @@
 
       <div class="card">
         <p class="sub-txt" id="countInfo" style="margin:0 0 6px"></p>
-        <p class="sub-txt" id="verInfo" style="margin:0 0 6px">当前版本：jizhang-v6</p>
+        <p class="sub-txt" id="verInfo" style="margin:0 0 6px">当前版本：jizhang-v7</p>
         <p class="sub-txt" style="margin:0">请从桌面图标打开使用，避免 Safari 长时间不用自动清理数据。</p>
       </div>
     </div>
@@ -908,7 +913,7 @@
 (function(){
   "use strict";
   var KEY = "jizhang.v1";
-  var APPV = "jizhang-v6";
+  var APPV = "jizhang-v7";
 
   // ---------- 精选线框 SVG 图标库（与鲨鱼记账统一风格） ----------
   var ICONS = {
@@ -1038,6 +1043,23 @@
         ensureCatInConfig(it.type, String(it.cat).trim());
       }
     });
+    persist();
+  }
+  // 一次性迁移：把旧版合并的「水电通讯」自动拆成独立的「水电」和「通讯」
+  if(!db.catMigratedV7 && db.catConfig && Array.isArray(db.catConfig.out)){
+    var outL = db.catConfig.out;
+    var uIdx = -1;
+    for(var ui=0; ui<outL.length; ui++){ if(outL[ui].name==="水电通讯"){ uIdx=ui; break; } }
+    if(uIdx>=0){
+      var hasSD = outL.some(function(x){ return x.name==="水电"; });
+      var hasTX = outL.some(function(x){ return x.name==="通讯"; });
+      var repl = [];
+      if(!hasSD) repl.push({name:"水电", icon:"util"});
+      if(!hasTX) repl.push({name:"通讯", icon:"phone"});
+      if(repl.length) Array.prototype.splice.apply(outL, [uIdx, 1].concat(repl));
+      else outL.splice(uIdx, 1);
+    }
+    db.catMigratedV7 = true;
     persist();
   }
   if(navigator.storage && navigator.storage.persist){ navigator.storage.persist().catch(function(){}); }
@@ -1270,6 +1292,38 @@
     else if(q==="cats") openCatMgr("out");
     else if(q==="backup"){ goView("mine"); setTimeout(function(){ $("secBackup").scrollIntoView({behavior:"smooth"}); }, 60); }
   });
+
+  // 首页一键速拍 -> 直接存入待补记
+  $("fQuickCam").onchange = async function(){
+    var f = this.files[0]; this.value = "";
+    if(!f) return;
+    if(!PDB){ toast("照片功能暂时不可用"); return; }
+    toast("正在保存照片…");
+    var blob = await shrink(f);
+    var pid = uid();
+    try{
+      await putPhoto(pid, blob);
+      urlCache[pid] = URL.createObjectURL(blob);
+    }catch(e){
+      toast("照片保存失败"); return;
+    }
+    var rec = {
+      id: uid(),
+      ts: Date.now(),
+      type: "out",
+      amt: 0,
+      cat: (catList("out")[0] || {}).name || "其他",
+      date: todayStr(),
+      note: "",
+      pending: true,
+      photo: pid
+    };
+    db.items.push(rec);
+    if(!persist()){ db.items.pop(); return; }
+    var d = new Date(); hY = d.getFullYear(); hM = d.getMonth()+1;
+    refresh();
+    toast("📷 已速拍并存入待补记，有空再补金额", 2600);
+  };
 
   // 搜索
   function searchItems(q){
